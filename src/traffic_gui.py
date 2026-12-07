@@ -1,6 +1,19 @@
 
 import tkinter as tk
+
+from logisim_bridge import load_truth_table
 from priority_selector import select_priority_road
+
+
+# LOAD LOGISIM TRUTH TABLE
+try:
+    logisim_table = load_truth_table()
+    print("Logisim truth table loaded successfully!")
+    print("Total combinations:", len(logisim_table))
+
+except (FileNotFoundError, OSError) as error:
+    print("Logisim loading error:", error)
+    logisim_table = {}
 
 
 # MAIN WINDOW
@@ -32,22 +45,61 @@ canvas = tk.Canvas(
 )
 canvas.pack(pady=10)
 
-canvas.create_rectangle(50, 190, 750, 370, fill="#40464d", outline="")
-canvas.create_rectangle(310, 30, 490, 530, fill="#40464d", outline="")
+canvas.create_rectangle(
+    50, 190, 750, 370,
+    fill="#40464d",
+    outline=""
+)
+
+canvas.create_rectangle(
+    310, 30, 490, 530,
+    fill="#40464d",
+    outline=""
+)
 
 
 # ROAD MARKINGS
-canvas.create_line(50, 280, 310, 280, fill="white", dash=(15, 10), width=2)
-canvas.create_line(490, 280, 750, 280, fill="white", dash=(15, 10), width=2)
-canvas.create_line(400, 30, 400, 190, fill="white", dash=(15, 10), width=2)
-canvas.create_line(400, 370, 400, 530, fill="white", dash=(15, 10), width=2)
+canvas.create_line(
+    50, 280, 310, 280,
+    fill="white", dash=(15, 10), width=2
+)
+
+canvas.create_line(
+    490, 280, 750, 280,
+    fill="white", dash=(15, 10), width=2
+)
+
+canvas.create_line(
+    400, 30, 400, 190,
+    fill="white", dash=(15, 10), width=2
+)
+
+canvas.create_line(
+    400, 370, 400, 530,
+    fill="white", dash=(15, 10), width=2
+)
 
 
 # ROAD NAMES
-canvas.create_text(400, 15, text="NORTH", fill="white", font=("Arial", 13, "bold"))
-canvas.create_text(400, 520, text="SOUTH", fill="white", font=("Arial", 13, "bold"))
-canvas.create_text(35, 280, text="WEST", fill="white", font=("Arial", 13, "bold"))
-canvas.create_text(765, 280, text="EAST", fill="white", font=("Arial", 13, "bold"))
+canvas.create_text(
+    400, 15, text="NORTH",
+    fill="white", font=("Arial", 13, "bold")
+)
+
+canvas.create_text(
+    400, 520, text="SOUTH",
+    fill="white", font=("Arial", 13, "bold")
+)
+
+canvas.create_text(
+    35, 280, text="WEST",
+    fill="white", font=("Arial", 13, "bold")
+)
+
+canvas.create_text(
+    765, 280, text="EAST",
+    fill="white", font=("Arial", 13, "bold")
+)
 
 
 # TRAFFIC LIGHTS
@@ -72,17 +124,20 @@ def draw_traffic_light(x, y, road):
 
     red = canvas.create_oval(
         x + 8, y + 8, x + 32, y + 32,
-        fill="red", outline="white"
+        fill="red",
+        outline="white"
     )
 
     yellow = canvas.create_oval(
         x + 8, y + 41, x + 32, y + 65,
-        fill="#333333", outline="white"
+        fill="#333333",
+        outline="white"
     )
 
     green = canvas.create_oval(
         x + 8, y + 74, x + 32, y + 98,
-        fill="#333333", outline="white"
+        fill="#333333",
+        outline="white"
     )
 
     traffic_lights[road] = (red, yellow, green)
@@ -147,16 +202,92 @@ def set_signal_state(selected_road, state):
             canvas.itemconfig(green, fill="#333333")
 
 
+# GET LOGISIM SELECTED ROAD
+def get_logisim_selection(traffic, emergency):
+
+    logisim_inputs = (
+        str(emergency["North"]),
+        str(emergency["South"]),
+        str(emergency["East"]),
+        str(emergency["West"]),
+
+        format(traffic["North"], "02b"),
+        format(traffic["South"], "02b"),
+        format(traffic["East"], "02b"),
+        format(traffic["West"], "02b")
+    )
+
+    print("\nLogisim Inputs:", logisim_inputs)
+
+    result = logisim_table.get(logisim_inputs)
+
+    print("Logisim Result:", result)
+
+    if not result:
+        print("Input combination not found in Logisim table.")
+        return None
+
+    # Output order:
+    # EM, Emergency_Road, Final_Selected_Road,
+    # Max_Density, Selected_Road
+
+    selected_code = result[4]
+
+    road_codes = {
+        "00": "North",
+        "01": "South",
+        "10": "East",
+        "11": "West"
+    }
+
+    selected_road = road_codes.get(selected_code)
+
+    print("Logisim Selected Road:", selected_road)
+
+    return selected_road
+
+
 # TRAFFIC CYCLE
 def update_signals():
 
     if not cycle_running:
         return
 
-    selected_road, traffic, EM, emergency, reason = select_priority_road()
+    # Get Python traffic and emergency information
+    selected_road, traffic, EM, emergency, reason = (
+        select_priority_road()
+    )
 
+    # Check whether normal traffic selection can use Logisim
+    highest_density = max(traffic.values())
+
+    highest_roads = [
+        road
+        for road, density in traffic.items()
+        if density == highest_density
+    ]
+
+    if not EM and len(highest_roads) == 1:
+
+        logisim_road = get_logisim_selection(
+            traffic,
+            emergency
+        )
+
+        if logisim_road is not None:
+            selected_road = logisim_road
+            reason = "Logisim Density Selection"
+
+    else:
+
+        print("\nLogisim bypassed.")
+        print("Reason: Emergency or density tie.")
+        print("Python selection:", selected_road)
+
+    # Emergency information
     emergency_roads = [
-        road for road in traffic
+        road
+        for road in traffic
         if emergency[road] == 1
     ]
 
@@ -176,17 +307,29 @@ def update_signals():
     set_signal_state(selected_road, "GREEN")
 
     if EM:
+
         status.config(
-            text=f"EMERGENCY VEHICLE - {selected_road.upper()} ROAD CLEAR | GREEN",
-            fg="#00ff99"
-        )
-    else:
-        status.config(
-            text=f"{selected_road.upper()} - HIGHEST TRAFFIC DENSITY | GREEN",
+            text=(
+                f"EMERGENCY VEHICLE - "
+                f"{selected_road.upper()} ROAD GREEN"
+            ),
             fg="#00ff99"
         )
 
-    root.after(5000, lambda: yellow_phase(selected_road))
+    else:
+
+        status.config(
+            text=(
+                f"{selected_road.upper()} - "
+                f"HIGHEST TRAFFIC DENSITY | GREEN"
+            ),
+            fg="#00ff99"
+        )
+
+    root.after(
+        5000,
+        lambda: yellow_phase(selected_road)
+    )
 
 
 # YELLOW PHASE
@@ -202,7 +345,10 @@ def yellow_phase(selected_road):
         fg="yellow"
     )
 
-    root.after(2000, lambda: red_phase(selected_road))
+    root.after(
+        2000,
+        lambda: red_phase(selected_road)
+    )
 
 
 # RED PHASE
@@ -257,7 +403,10 @@ def stop_traffic():
 
 
 # BUTTONS
-button_frame = tk.Frame(root, bg="#20252b")
+button_frame = tk.Frame(
+    root,
+    bg="#20252b"
+)
 button_frame.pack(pady=12)
 
 start_button = tk.Button(
@@ -292,11 +441,15 @@ stop_button.pack(side="left", padx=10)
 def close_application():
 
     global cycle_running
+
     cycle_running = False
     root.destroy()
 
 
-root.protocol("WM_DELETE_WINDOW", close_application)
+root.protocol(
+    "WM_DELETE_WINDOW",
+    close_application
+)
 
 
 # START APPLICATION

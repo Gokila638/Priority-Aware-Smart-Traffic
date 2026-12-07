@@ -3,19 +3,19 @@
 
 def detect_traffic_density():
 
-    # North road
+    # North road = 1
     N1 = 0
     N0 = 1
 
-    # South road
+    # South road = 2
     S1 = 1
     S0 = 1
 
-    # East road
+    # East road = 3
     E1 = 1
     E0 = 0
 
-    # West road
+    # West road = 1
     W1 = 0
     W0 = 1
 
@@ -35,7 +35,6 @@ def detect_traffic_density():
     return traffic
 
 
-# Run independently for testing
 if __name__ == "__main__":
 
     traffic = detect_traffic_density()
